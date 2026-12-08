@@ -155,7 +155,17 @@ let
       # The namespace outlives restarts of the service; the service never
       # outlives the namespace.
       bindsTo = [ netnsUnit ];
-      after = [ netnsUnit ];
+      # nscd.service creates /run/nscd; started before it, the unit fails on
+      # InaccessiblePaths below.
+      after = [
+        netnsUnit
+        "nscd.service"
+      ];
+      # /etc/hosts is a symlink into the store, so the bind below lands on
+      # the store path it points to when the unit starts. When the host's
+      # hosts file changes, the symlink moves to a path nothing is bound
+      # over and the unit reads the host's file until it restarts.
+      restartTriggers = [ config.environment.etc.hosts.source ];
       serviceConfig = {
         NetworkNamespacePath = wrap "/run/netns/${n}";
         # Has no effect while NetworkNamespacePath is set. If that is ever
@@ -169,6 +179,9 @@ let
           (map (r: r.path) ro_mounts)
           ++ [ "${hostsText}:/etc/hosts" ]
           ++ lib.optional (c.egressVlan != null) "${resolveText}:/etc/resolv.conf";
+        # glibc asks nscd before it reads /etc/hosts, and the host's nscd
+        # knows no container names and resolves through the host's DNS, not
+        # the egress's.
         InaccessiblePaths = "/run/nscd";
         SystemCallFilter = c.syscallFilter;
 
@@ -250,6 +263,15 @@ in
     systemd.services = lib.mkMerge [
       containerServices
       netnsServices
+      {
+        # Every container masks /run/nscd (InaccessiblePaths). systemd
+        # deletes and recreates a RuntimeDirectory each time its unit
+        # restarts, which resolvconf does to nscd on every resolv.conf
+        # change, and the kernel drops a mount whose mount point is deleted:
+        # every running container would lose the mask and resolve through
+        # the host's nscd from then on.
+        nscd.serviceConfig.RuntimeDirectoryPreserve = true;
+      }
     ];
     assertions = lib.mapAttrsToList (n: c: {
       # An undefined egress is reported by assertions.nix.
