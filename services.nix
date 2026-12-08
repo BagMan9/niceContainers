@@ -156,7 +156,10 @@ let
       # outlives the namespace.
       bindsTo = [ netnsUnit ];
       # nscd.service creates /run/nscd; started before it, the unit fails on
-      # InaccessiblePaths below.
+      # InaccessiblePaths below. `after` alone orders the two only when nscd
+      # already has a start job queued, which a switch that starts both does
+      # not guarantee; `wants` puts nscd's start in this unit's transaction.
+      wants = [ "nscd.service" ];
       after = [
         netnsUnit
         "nscd.service"
