@@ -186,6 +186,10 @@ let
         # knows no container names and resolves through the host's DNS, not
         # the egress's.
         InaccessiblePaths = "/run/nscd";
+        # A mount is shared through its group, and every unit runs as its
+        # own user. With systemd's default 0022 a folder one unit creates
+        # there is read-only to the other units in the group.
+        UMask = lib.mkIf (rw_mounts != [ ]) (wrap "0002");
         SystemCallFilter = c.syscallFilter;
 
         DynamicUser = wrap true;
